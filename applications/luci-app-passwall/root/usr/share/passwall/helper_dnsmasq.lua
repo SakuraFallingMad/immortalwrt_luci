@@ -186,6 +186,7 @@ function add_rule(var)
 	local NFTFLAG = var["-NFTFLAG"]
 	local CACHE_PATH = api.CACHE_PATH
 	local CACHE_FLAG = "dnsmasq_" .. FLAG
+	local BYPASS_NODE = api.uci_get_c("@global_other[0]", "bypass_node") or "1"
 	local CACHE_DNS_PATH = CACHE_PATH .. "/" .. CACHE_FLAG
 	local CACHE_TEXT_FILE = CACHE_DNS_PATH .. ".txt"
 	local USE_CHINADNS_NG = "0"
@@ -344,7 +345,7 @@ function add_rule(var)
 		done
 		]])
 		-- 关闭补充捕获时不遍历分流规则，开关变化时使旧配置失效。
-		new_rules = new_rules .. ":shunt:v2:" .. tostring(USE_SHUNT_RULES) .. ":" .. (USE_GEOVIEW or "0")
+		new_rules = new_rules .. ":shunt:v3:" .. tostring(USE_SHUNT_RULES) .. ":" .. (USE_GEOVIEW or "0")
 		if USE_SHUNT_RULES then
 			local node = api.uci_get_c(NODE)
 			local rules = {}
@@ -361,7 +362,7 @@ function add_rule(var)
 			end
 			new_rules = new_rules .. api.md5_string(domains)
 		end
-		return TMP_DNSMASQ_PATH .. DNSMASQ_CONF_FILE .. DEFAULT_DNS .. LOCAL_DNS .. TUN_DNS .. USE_DEFAULT_DNS .. CHINADNS_DNS .. USE_DIRECT_LIST .. USE_PROXY_LIST .. USE_BLOCK_LIST .. USE_GFW_LIST .. CHN_LIST .. DEFAULT_PROXY_MODE .. NO_PROXY_IPV6 .. address_md5 .. new_rules .. NFTFLAG
+		return TMP_DNSMASQ_PATH .. DNSMASQ_CONF_FILE .. DEFAULT_DNS .. LOCAL_DNS .. TUN_DNS .. USE_DEFAULT_DNS .. CHINADNS_DNS .. USE_DIRECT_LIST .. USE_PROXY_LIST .. USE_BLOCK_LIST .. USE_GFW_LIST .. CHN_LIST .. DEFAULT_PROXY_MODE .. NO_PROXY_IPV6 .. address_md5 .. new_rules .. NFTFLAG .. BYPASS_NODE
 	end
 
 	local dnsmasq_default_dns
@@ -460,7 +461,7 @@ function add_rule(var)
 					if api.vps_domain_exclude(address) then return end
 					if datatypes.hostname(address) then
 						set_domain_dns(address, fwd_dns)
-						set_domain_ipset(address, table.concat(sets, ","))
+						if BYPASS_NODE ~= "0" then set_domain_ipset(address, table.concat(sets, ",")) end
 					end
 				end
 				api.uci_foreach_c("nodes", function(t)
@@ -670,7 +671,8 @@ function add_rule(var)
 			local prefix = FLAG == "default" and "psw_" or "psw_" .. FLAG .. "_"
 			local sets = setflag_4 .. prefix .. "shunt," .. setflag_6 .. prefix .. "shunt6"
 			-- GFW 模式下中国列表仅用于排除分流域名，不生成中国列表的 DNS 和 IP 集合规则。
-			if USE_GFW_LIST == "1" and CHN_LIST == "0" then
+			local skip_cn = USE_GFW_LIST == "1" and CHN_LIST == "0"
+			if skip_cn then
 				local f = io.open("/usr/share/passwall/rules/chnlist")
 				if f then
 					for line in f:lines() do
@@ -698,7 +700,7 @@ function add_rule(var)
 					if not line:find("#") and not line:find("regexp:") and not line:find("ext:") and not line:find("rule-set:") and not line:find("rs:") then
 						if line:find("geosite:") then
 							local tag = line:match(":([^:]+)$")
-							if tag and not tags[tag] then
+							if tag and not tags[tag] and not (skip_cn and tag:match("^[cC][nN]%s*$")) then
 								tags[tag] = true
 								table.insert(geosite, tag)
 							end

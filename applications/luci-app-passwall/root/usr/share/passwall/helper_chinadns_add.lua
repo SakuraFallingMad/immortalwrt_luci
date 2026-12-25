@@ -199,16 +199,19 @@ if not is_file_nonzero(file_vpslist) then
 	f_out:close()
 end
 if is_file_nonzero(file_vpslist) then
-	local sets = {
-		setflag .. "psw_vps",
-		setflag .. "psw_vps6"
-	}
 	tmp_lines = {
 		"group vpslist",
 		"group-dnl " .. file_vpslist,
-		"group-upstream " .. DNS_LOCAL,
-		"group-ipset " .. table.concat(sets, ",")
+		"group-upstream " .. DNS_LOCAL
 	}
+	local BYPASS_NODE = api.uci_get_c("@global_other[0]", "bypass_node") or "1"
+	if BYPASS_NODE ~= "0" then
+		local sets = {
+			setflag .. "psw_vps",
+			setflag .. "psw_vps6"
+		}
+		table.insert(tmp_lines, "group-ipset " .. table.concat(sets, ","))
+	end
 	insert_array_after(config_lines, tmp_lines, "#--6")
 	log(string.format("  - 节点列表中的域名(vpslist)：%s", DNS_LOCAL or "默认"))
 end
@@ -426,6 +429,11 @@ if IS_SHUNT_NODE and USE_SHUNT_RULES then
 
 	-- 缓存只依赖生效的域名和上层列表，切换分流出口无需重新解析。
 	local domains = table.concat(rules, "\n")
+	if GFWLIST == "1" and CHNLIST == "0" then
+		domains = domains:gsub("[^\r\n]+", function(line)
+			if line:match("^%s*geosite:[cC][nN]%s*$") then return "" end
+		end)
+	end
 	local inputs = {"shunt_host", USE_GEOVIEW or "0", domains}
 	local lists = {}
 	local function exclude_list(path)
